@@ -42,6 +42,12 @@ workflows:
           }
           for s in onboarding library exam quiz results import progress settings; do shoot "$s"; done
           ls -la shots
+      - name: Check the Android JSON importer
+        script: |
+          set -o pipefail
+          xcodebuild -project "$XCODE_PROJECT" -scheme RecallImportCheck -configuration Debug -derivedDataPath check CODE_SIGNING_ALLOWED=NO build
+          BIN=$(find check/Build/Products -name RecallImportCheck -type f | head -1)
+          "$BIN" Tests/fixtures/android-format.json
     artifacts:
       - out/Recall-unsigned.ipa
       - shots/*.png

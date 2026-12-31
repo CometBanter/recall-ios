@@ -41,3 +41,16 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         CODE_SIGN_STYLE: Manual
+
+  RecallImportCheck:
+    type: tool
+    platform: macOS
+    sources:
+      - path: Sources/Models.swift
+      - path: Sources/QuizEngine.swift
+      - path: SourcesCheck/main.swift
+    settings:
+      base:
+        PRODUCT_NAME: RecallImportCheck
+        SWIFT_VERSION: "5.0"
+        CODE_SIGN_STYLE: Manual
