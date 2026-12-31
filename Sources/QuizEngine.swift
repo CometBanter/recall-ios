@@ -80,6 +80,17 @@ enum QuizEngine {
                 f.questions[i].entryId = String(f.questions[i].entryId.dropFirst("entry.".count))
             }
         }
+        // Android's extractor sometimes stores extra page text as an "answer". For a
+        // choice question, keep only answers that are actually one of the choices,
+        // otherwise the question can never be marked right.
+        for i in f.questions.indices {
+            let q = f.questions[i]
+            guard q.isChoiceBased, !q.choices.isEmpty, !q.answers.isEmpty else { continue }
+            let matched = q.answers.filter { answer in
+                q.choices.contains { $0.compare(answer, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame }
+            }
+            if !matched.isEmpty { f.questions[i].answers = matched }
+        }
         f.totalQuestions = f.questions.count
         f.answersFound = f.questions.filter { $0.isGradable }.count
         return f
