@@ -49,12 +49,22 @@ jobs:
           xcrun simctl boot "$DEV" || true
           xcrun simctl bootstatus "$DEV" -b
           APP=$(find sim/Build/Products -name 'Recall.app' -maxdepth 3 | head -1)
+          echo "app=$APP"
           xcrun simctl install "$DEV" "$APP"
           mkdir -p shots
-          xcrun simctl launch "$DEV" com.cometbanter.recall
-          sleep 8
-          xcrun simctl io "$DEV" screenshot shots/launch.png
-          ls -la shots
+          echo "--- launch ---"
+          xcrun simctl launch "$DEV" com.cometbanter.recall 2>&1 | tee shots/launch.txt || true
+          sleep 4
+          xcrun simctl io "$DEV" screenshot shots/after4s.png
+          sleep 6
+          xcrun simctl io "$DEV" screenshot shots/after10s.png
+          echo "--- process list ---"
+          xcrun simctl spawn "$DEV" launchctl list 2>&1 | grep -i recall || echo "Recall not running"
+          echo "--- crash reports ---"
+          ls -la ~/Library/Logs/DiagnosticReports 2>&1 || true
+          find ~/Library/Logs/DiagnosticReports -name '*Recall*' -mmin -15 -print 2>/dev/null | while read f; do echo "== $f"; cat "$f"; done
+          echo "--- app log ---"
+          xcrun simctl spawn "$DEV" log show --last 3m --predicate 'process == "Recall"' --style compact 2>&1 | tail -60 || true
       - uses: actions/upload-artifact@v4
         with:
           name: shots
