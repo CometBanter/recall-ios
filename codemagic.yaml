@@ -22,32 +22,5 @@ workflows:
           mkdir -p out/Payload
           cp -R build/Build/Products/Release-iphoneos/Recall.app out/Payload/
           cd out && zip -qry Recall-unsigned.ipa Payload
-      - name: Simulator screenshots
-        script: |
-          set -e
-          xcodebuild -project "$XCODE_PROJECT" -scheme "$XCODE_SCHEME" -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build
-          DEV=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
-          echo "device=$DEV"
-          xcrun simctl boot "$DEV" || true
-          xcrun simctl bootstatus "$DEV" -b
-          APP=$(find sim/Build/Products -name 'Recall.app' -maxdepth 3 | head -1)
-          xcrun simctl install "$DEV" "$APP"
-          mkdir -p shots
-          shoot () {
-            xcrun simctl terminate "$DEV" com.cometbanter.recall 2>/dev/null || true
-            sleep 1
-            xcrun simctl launch "$DEV" com.cometbanter.recall -demo -screen "$1" >/dev/null
-            sleep 5
-            xcrun simctl io "$DEV" screenshot "shots/$1.png"
-          }
-          for s in onboarding library exam quiz results import progress settings; do shoot "$s"; done
-          ls -la shots
-      - name: Check the Android JSON importer
-        script: |
-          set -o pipefail
-          xcodebuild -project "$XCODE_PROJECT" -scheme RecallImportCheck -configuration Debug -derivedDataPath check CODE_SIGNING_ALLOWED=NO build
-          BIN=$(find check/Build/Products -name RecallImportCheck -type f | head -1)
-          "$BIN" Tests/fixtures/android-format.json
     artifacts:
       - out/Recall-unsigned.ipa
-      - shots/*.png

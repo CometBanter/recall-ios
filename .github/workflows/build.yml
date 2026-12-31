@@ -41,7 +41,7 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project Recall.xcodeproj -scheme Recall -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build 2>&1 | tail -40
-      - name: Screenshots
+      - name: Launch and screenshot
         run: |
           set -e
           DEV=$(xcrun simctl list devices available | grep -oE 'iPhone 1[0-9]( Pro)? \(' | head -1 | sed 's/ ($//')
@@ -51,22 +51,9 @@ jobs:
           APP=$(find sim/Build/Products -name 'Recall.app' -maxdepth 3 | head -1)
           xcrun simctl install "$DEV" "$APP"
           mkdir -p shots
-          shoot () {
-            xcrun simctl terminate "$DEV" com.cometbanter.recall 2>/dev/null || true
-            sleep 1
-            xcrun simctl launch "$DEV" com.cometbanter.recall -demo -screen "$1" >/dev/null
-            sleep 5
-            xcrun simctl io "$DEV" screenshot "shots/$1.png"
-            echo "shot $1"
-          }
-          shoot onboarding
-          shoot library
-          shoot exam
-          shoot quiz
-          shoot results
-          shoot import
-          shoot progress
-          shoot settings
+          xcrun simctl launch "$DEV" com.cometbanter.recall
+          sleep 8
+          xcrun simctl io "$DEV" screenshot shots/launch.png
           ls -la shots
       - uses: actions/upload-artifact@v4
         with:

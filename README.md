@@ -1,16 +1,25 @@
 # Recall for iOS
 
-Native SwiftUI port of Recall, the offline exam trainer (the Android app is the reference).
+Native SwiftUI build of Recall, the offline exam trainer (the Android app is the reference).
 
-- Library, onboarding, import hub + 3-step wizard, exam detail, quiz runner, results, review, progress, settings.
-- Themes: System / Light / Dark / true-black OLED, English + Arabic (RTL).
-- Haptics and sounds on answers and real actions.
-- "Host on Wi-Fi": an in-app HTTP server on port 8080 serves the exams to any device on the LAN (QR code on screen).
-- Import: Recall JSON, or read a public Google Form's questions from its link.
+- Library, onboarding, import hub + wizard, exam detail, quiz runner, results, review, progress, settings.
+- Themes: System / Light / Dark / true-black OLED, English + Arabic with per-element RTL.
+- Haptics on answers and real actions.
+- Import: Google Form link (junk attempt + score page reading), paste `Q:/A:/X:/W:` blocks, Recall JSON, or a results page.
+- Standalone offline HTML export of an exam.
+
+This build has no hosting / local-server feature: the app is fully offline.
 
 ## Build
 
-Unsigned IPA for SideStore / LiveContainer is built by `.github/workflows/build.yml` on a macOS runner
-(and `codemagic.yaml` as a fallback). Simulator screenshots are captured in the `shots` job.
+Unsigned IPA for SideStore / LiveContainer / iloader is built by `.github/workflows/build.yml` on a macOS
+runner (push to `main`, or run the workflow by hand). `codemagic.yaml` is the fallback route.
 
 Locally: `brew install xcodegen && xcodegen generate && open Recall.xcodeproj`
+
+## Layout
+
+- `Recall/Views` — screens
+- `Recall/Services` — Google Forms extraction, score parsing, HTML export, storage
+- `Recall/State`, `Recall/Theme`, `Recall/Utils`, `Recall/Components`
+- `RecallTests` — unit tests for the parsers and URL validation
