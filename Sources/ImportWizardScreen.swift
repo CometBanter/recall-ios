@@ -130,8 +130,8 @@ struct ImportWizardScreen: View {
                 .foregroundColor(palette.muted)
 
             HStack(spacing: 6) {
-                ForEach(typeCounts(form).prefix(3), id: \.0) { item in
-                    Chip(text: "\(item.1) \(item.0)", background: .white.opacity(0.75), foreground: palette.onLimeContainer)
+                ForEach(typeCounts(form).prefix(3)) { item in
+                    Chip(text: "\(item.count) \(item.label)", background: .white.opacity(0.75), foreground: palette.onLimeContainer)
                 }
             }
         }
@@ -163,10 +163,10 @@ struct ImportWizardScreen: View {
                 }
 
                 HStack(spacing: 10) {
-                    ForEach(Array(typeCounts(form).prefix(2)), id: \.0) { item in
-                        StatTile(value: "\(item.1)", label: item.0,
-                                 tint: item.0.contains("Multiple") ? palette.violetSoft : palette.limeContainer,
-                                 bodyText: item.0.contains("Multiple") ? palette.onVioletSoft : palette.onLimeContainer)
+                    ForEach(typeCounts(form).prefix(2)) { item in
+                        StatTile(value: "\(item.count)", label: item.label,
+                                 tint: item.label.contains("Multiple") ? palette.violetSoft : palette.limeContainer,
+                                 bodyText: item.label.contains("Multiple") ? palette.onVioletSoft : palette.onLimeContainer)
                     }
                 }
 
@@ -176,7 +176,9 @@ struct ImportWizardScreen: View {
                 .padding(.top, 4)
 
                 VStack(spacing: 0) {
-                    ForEach(Array((showAll ? form.questions : Array(form.questions.prefix(3))).enumerated()), id: \.element.id) { idx, q in
+                    let preview = showAll ? form.questions : Array(form.questions.prefix(3))
+                    ForEach(Array(preview.indices), id: \.self) { idx in
+                        let q = preview[idx]
                         HStack(alignment: .top, spacing: 10) {
                             Text(String(format: "%02d", idx + 1))
                                 .font(RecallFont.mono(11))
@@ -192,7 +194,7 @@ struct ImportWizardScreen: View {
                             Spacer()
                         }
                         .padding(.vertical, 12)
-                        if idx < (showAll ? form.questions.count : min(3, form.questions.count)) - 1 {
+                        if idx < preview.count - 1 {
                             Divider().overlay(palette.outline)
                         }
                     }
@@ -369,10 +371,16 @@ struct ImportWizardScreen: View {
         onFinished(record)
     }
 
-    private func typeCounts(_ form: RecallForm) -> [(String, Int)] {
+    struct TypeCount: Identifiable {
+        var id: String { label }
+        var label: String
+        var count: Int
+    }
+
+    private func typeCounts(_ form: RecallForm) -> [TypeCount] {
         var counts: [String: Int] = [:]
         for q in form.questions { counts[q.questionType.label, default: 0] += 1 }
-        return counts.sorted { $0.value > $1.value }.map { ($0.key, $0.value) }
+        return counts.sorted { $0.value > $1.value }.map { TypeCount(label: $0.key, count: $0.value) }
     }
 
     private func typeSummary(_ form: RecallForm) -> String {

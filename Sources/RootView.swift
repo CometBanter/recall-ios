@@ -13,7 +13,10 @@ struct PaletteProvider: ViewModifier {
             }
         }()
         let palette: RecallPalette = dark ? (app.settings.trueBlack ? .trueBlack : .dark) : .light
-        content
+        ZStack {
+            palette.bg.ignoresSafeArea()
+            content
+        }
             .environment(\.palette, palette)
             .environment(\.strings, app.strings)
             .environment(\.hapticsEnabled, app.settings.haptics)
@@ -42,8 +45,6 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            palette.bg.ignoresSafeArea()
-
             switch route {
             case .tabs:
                 tabsView

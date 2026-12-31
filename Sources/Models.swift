@@ -67,6 +67,45 @@ struct RecallQuestion: Codable, Identifiable, Hashable {
     var feedback: String?
     var gridRows: [String]?
 
+    enum CodingKeys: String, CodingKey {
+        case id, index, entryId, question, description, type, required, choices, answers
+        case answerStatus, answerSource, feedback, gridRows
+    }
+
+    init(index: Int, entryId: String, question: String, description: String?, type: String,
+         required: Bool, choices: [String], answers: [String], answerStatus: String,
+         answerSource: String?, feedback: String?, gridRows: [String]?) {
+        self.index = index
+        self.entryId = entryId
+        self.question = question
+        self.description = description
+        self.type = type
+        self.required = required
+        self.choices = choices
+        self.answers = answers
+        self.answerStatus = answerStatus
+        self.answerSource = answerSource
+        self.feedback = feedback
+        self.gridRows = gridRows
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        index = (try? c.decode(Int.self, forKey: .index)) ?? 0
+        entryId = (try? c.decode(String.self, forKey: .entryId)) ?? ""
+        question = (try? c.decode(String.self, forKey: .question)) ?? "Question"
+        description = try? c.decodeIfPresent(String.self, forKey: .description)
+        type = (try? c.decode(String.self, forKey: .type)) ?? "multiple_choice"
+        required = (try? c.decode(Bool.self, forKey: .required)) ?? false
+        choices = (try? c.decode([String].self, forKey: .choices)) ?? []
+        answers = (try? c.decode([String].self, forKey: .answers)) ?? []
+        answerStatus = (try? c.decode(String.self, forKey: .answerStatus)) ?? "not_released"
+        answerSource = try? c.decodeIfPresent(String.self, forKey: .answerSource)
+        feedback = try? c.decodeIfPresent(String.self, forKey: .feedback)
+        gridRows = try? c.decodeIfPresent([String].self, forKey: .gridRows)
+    }
+
     var questionType: QuestionType { QuestionType(rawValue: type) ?? .unknown }
     var isGradable: Bool { answers.contains { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty } }
     var answerStatusValue: AnswerStatus { AnswerStatus(rawValue: answerStatus) ?? .notReleased }
