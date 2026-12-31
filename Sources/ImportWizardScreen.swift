@@ -14,6 +14,9 @@ struct ImportWizardScreen: View {
     @State private var loading = false
     @State private var loadingLabel = ""
     @State private var form: RecallForm? = nil
+    @State private var meta: FormMeta? = nil
+    @State private var learning = false
+    @State private var learnNote: String? = nil
     @State private var errorMessage: String? = nil
     @State private var editing: RecallQuestion? = nil
     @State private var showAll = false
@@ -228,32 +231,41 @@ struct ImportWizardScreen: View {
                 .foregroundColor(palette.ink)
                 .lineSpacing(2)
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(palette.violet)
-                        .frame(width: 44, height: 44)
-                        .overlay(Image(systemName: "bolt.fill").font(.system(size: 18, weight: .bold)).foregroundColor(.white))
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(s.t("learnForMe")).font(RecallFont.inter(15, .semibold)).foregroundColor(palette.ink)
-                            Chip(text: s.t("oneAttempt"), background: palette.violetSoft, foreground: palette.onVioletSoft)
+            Button {
+                learnNow()
+            } label: {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 10) {
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .fill(palette.violet)
+                            .frame(width: 44, height: 44)
+                            .overlay(Image(systemName: learning ? "hourglass" : "bolt.fill").font(.system(size: 18, weight: .bold)).foregroundColor(.white))
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(s.t("learnForMe")).font(RecallFont.inter(15, .semibold)).foregroundColor(palette.ink)
+                                Chip(text: s.t("oneAttempt"), background: palette.violetSoft, foreground: palette.onVioletSoft)
+                            }
+                            Text(learnNote ?? s.t("learnBody"))
+                                .font(RecallFont.inter(12))
+                                .foregroundColor(palette.muted)
+                                .multilineTextAlignment(.leading)
                         }
-                        Text("Coming in the next update — for now add your key below.")
-                            .font(RecallFont.inter(12))
+                        Spacer()
+                        Image(systemName: s.isRTL ? "chevron.left" : "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(palette.muted)
                     }
-                    Spacer()
+                    HStack(spacing: 6) {
+                        Chip(text: s.t("noSignIn"), icon: "wifi.slash", background: palette.limeContainer, foreground: palette.onLimeContainer)
+                        Chip(text: s.t("noEmail"), icon: "at", background: palette.limeContainer, foreground: palette.onLimeContainer)
+                        Chip(text: s.t("noName"), icon: "person.crop.circle.badge.xmark", background: palette.limeContainer, foreground: palette.onLimeContainer)
+                    }
                 }
-                HStack(spacing: 6) {
-                    Chip(text: s.t("noSignIn"), icon: "wifi.slash", background: palette.limeContainer, foreground: palette.onLimeContainer)
-                    Chip(text: s.t("noEmail"), icon: "at", background: palette.limeContainer, foreground: palette.onLimeContainer)
-                    Chip(text: s.t("noName"), icon: "person.crop.circle.badge.xmark", background: palette.limeContainer, foreground: palette.onLimeContainer)
-                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardSurface(palette)
             }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .cardSurface(palette)
+            .buttonStyle(PressableStyle(scale: 0.99))
 
             if let form {
                 SectionHeader(title: s.t("reviewAnswers"), trailing: "\(form.answersFound)/\(form.questions.count)")
@@ -342,9 +354,10 @@ struct ImportWizardScreen: View {
         Haptics.medium(enabled: haptics)
         Task {
             do {
-                let parsed = try await GoogleFormsParser.fetchStructure(url: link)
+                let page = try await GoogleFormsParser.fetchPage(url: link)
                 await MainActor.run {
-                    form = parsed
+                    form = page.form
+                    meta = page.meta
                     loading = false
                     withAnimation { step = 2 }
                     Haptics.success(enabled: haptics)
@@ -353,6 +366,34 @@ struct ImportWizardScreen: View {
                 await MainActor.run {
                     loading = false
                     errorMessage = error.localizedDescription
+                    Haptics.error(enabled: haptics)
+                }
+            }
+        }
+    }
+
+    private func learnNow() {
+        guard let form, let meta, !learning else { return }
+        learning = true
+        loading = true
+        loadingLabel = s.t("learning")
+        learnNote = s.t("learning")
+        Haptics.medium(enabled: haptics)
+        Task {
+            do {
+                let result = try await GoogleFormsLearner.learn(form: form, meta: meta)
+                await MainActor.run {
+                    self.form = result.form
+                    learning = false
+                    loading = false
+                    learnNote = result.form.statusMessage
+                    Haptics.success(enabled: haptics)
+                }
+            } catch {
+                await MainActor.run {
+                    learning = false
+                    loading = false
+                    learnNote = error.localizedDescription
                     Haptics.error(enabled: haptics)
                 }
             }

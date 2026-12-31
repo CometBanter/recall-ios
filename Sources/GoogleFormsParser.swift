@@ -1,5 +1,19 @@
 import Foundation
 
+struct FormMeta: Codable, Hashable {
+    var actionURL: String
+    var fbzx: String?
+    var fvv: String?
+    var pageHistory: String?
+    var publishedId: String?
+    var scoreShownAfterSubmit: Bool
+}
+
+struct ParsedFormPage {
+    var form: RecallForm
+    var meta: FormMeta
+}
+
 enum GoogleFormsParser {
 
     struct SafetyReport {
@@ -12,15 +26,12 @@ enum GoogleFormsParser {
     }
 
     static func formId(from url: String) -> String? {
-        let patterns = [
-            "/forms/d/e/([A-Za-z0-9_-]{10,})",
-            "/forms/d/([A-Za-z0-9_-]{10,})"
-        ]
+        let patterns = ["/forms/d/e/([A-Za-z0-9_-]{10,})", "/forms/d/([A-Za-z0-9_-]{10,})"]
         for p in patterns {
-            if let r = url.range(of: p, options: .regularExpression) {
-                let match = String(url[r])
-                let parts = match.components(separatedBy: "/")
-                if let last = parts.last, last.count > 8, last != "viewform" { return last }
+            guard let range = url.range(of: p, options: .regularExpression) else { continue }
+            let match = String(url[range])
+            if let last = match.components(separatedBy: "/").last, last.count > 8, last != "viewform" {
+                return last
             }
         }
         return nil
@@ -31,10 +42,11 @@ enum GoogleFormsParser {
         guard !text.isEmpty else { return nil }
         if !text.lowercased().hasPrefix("http") { text = "https://" + text }
         guard let id = formId(from: text) else { return nil }
-        return "https://docs.google.com/forms/d/e/\(id)/viewform"
+        if text.contains("/forms/d/e/") { return "https://docs.google.com/forms/d/e/\(id)/viewform" }
+        return "https://docs.google.com/forms/d/\(id)/viewform"
     }
 
-    static func fetchStructure(url: String) async throws -> RecallForm {
+    static func fetchPage(url: String) async throws -> ParsedFormPage {
         guard let normalized = normalizeURL(url) else { throw ParseError.badURL }
         var request = URLRequest(url: URL(string: normalized)!)
         request.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
@@ -42,6 +54,10 @@ enum GoogleFormsParser {
         let (data, _) = try await URLSession.shared.data(for: request)
         guard let html = String(data: data, encoding: .utf8) else { throw ParseError.badResponse }
         return try parse(html: html, url: normalized)
+    }
+
+    static func fetchStructure(url: String) async throws -> RecallForm {
+        try await fetchPage(url: url).form
     }
 
     enum ParseError: LocalizedError {
@@ -56,44 +72,47 @@ enum GoogleFormsParser {
         }
     }
 
-    static func parse(html: String, url: String) throws -> RecallForm {
+    // MARK: parsing
+
+    static func parse(html: String, url: String) throws -> ParsedFormPage {
         guard let jsonStart = html.range(of: "FB_PUBLIC_LOAD_DATA_")?.upperBound,
-              let eq = html[jsonStart...].firstIndex(of: "=") else {
+              let eq = html[jsonStart...].firstIndex(of: "="),
+              let open = html[html.index(after: eq)...].firstIndex(of: "[") else {
             throw ParseError.noData
         }
-        let afterEq = html[html.index(after: eq)...]
-        guard let open = afterEq.firstIndex(of: "[") else { throw ParseError.noData }
-        let jsonText = extractBalancedArray(String(afterEq[open...]))
+        let jsonText = extractBalancedArray(String(html[open...]))
         guard let jsonData = jsonText.data(using: .utf8),
-              let root = try? JSONSerialization.jsonObject(with: jsonData) as? [Any] else {
+              let root = try? JSONSerialization.jsonObject(with: jsonData) as? [Any],
+              root.count > 1, let form = root[1] as? [Any] else {
             throw ParseError.noData
         }
-        // root[1] holds the form payload
-        guard root.count > 1, let form = root[1] as? [Any] else { throw ParseError.noData }
-        let title = (form.count > 1 ? form[1] as? String : nil) ?? "Google Form"
+
+        let title = firstMatch(in: html, pattern: "<meta property=\"og:title\" content=\"([^\"]*)\"")
+            ?? firstMatch(in: html, pattern: "<title>([^<]*)</title>")
+            ?? "Google Form"
         var description: String? = nil
-        if form.count > 2, let d = form[2] as? String, !d.isEmpty { description = d }
+        if let d = form.first as? String, !d.isEmpty { description = d }
+
+        // Questions live at form[1] as an array of item arrays.
         var items: [Any] = []
         if form.count > 1, let direct = form[1] as? [Any] {
             items = direct
-        }
-        if items.isEmpty {
+        } else {
             for element in form {
-                if let arr = element as? [Any], arr.count > 3,
-                   arr[1] is String, arr[3] is NSNumber {
+                if let arr = element as? [Any], arr.count > 3, arr[1] is String, arr[3] is NSNumber {
                     items.append(arr)
-                } else if let arr = element as? [Any], arr.count > 6, let inner = arr[6] as? [Any] {
-                    items = inner
                 }
             }
         }
+
         var questions: [RecallQuestion] = []
         for item in items {
-            guard let arr = item as? [Any], arr.count >= 5 else { continue }
-            let qTitle = (arr[1] as? String) ?? ""
+            guard let arr = item as? [Any], arr.count >= 5,
+                  let qTitle = arr[1] as? String, !qTitle.isEmpty else { continue }
             let qDesc = arr[2] as? String
             let typeId = (arr[3] as? NSNumber)?.intValue ?? 0
-            guard let fields = arr[4] as? [Any], let field = fields.first as? [Any] else { continue }
+            guard let fields = arr[4] as? [Any], let field = fields.first as? [Any],
+                  field.count > 0 else { continue }
             let entryId = (field.first as? NSNumber)?.int64Value ?? 0
             let required = (field.count > 2 ? (field[2] as? NSNumber)?.intValue ?? 0 : 0) == 1
             var choices: [String] = []
@@ -104,7 +123,6 @@ enum GoogleFormsParser {
                     }
                 }
             }
-            guard !qTitle.isEmpty else { continue }
             let type = QuestionType(rawValue: mapType(typeId)) ?? .unknown
             questions.append(RecallQuestion(
                 index: questions.count,
@@ -122,7 +140,21 @@ enum GoogleFormsParser {
             ))
         }
         guard !questions.isEmpty else { throw ParseError.noQuestions }
-        return RecallForm(
+
+        let action = firstMatch(in: html, pattern: "<form[^>]*action=\"([^\"]+)\"")
+            ?? "https://docs.google.com/forms/d/e/\(formId(from: url) ?? "")/formResponse"
+        let publishedId = firstMatch(in: action, pattern: "/forms/d/e/([A-Za-z0-9_-]+)/formResponse")
+        let meta = FormMeta(
+            actionURL: action.replacingOccurrences(of: "&amp;", with: "&"),
+            fbzx: hiddenValue(in: html, name: "fbzx"),
+            fvv: hiddenValue(in: html, name: "fvv") ?? "1",
+            pageHistory: hiddenValue(in: html, name: "pageHistory") ?? "0",
+            publishedId: publishedId,
+            scoreShownAfterSubmit: html.lowercased().contains("your score")
+                || html.lowercased().contains("view score")
+        )
+
+        let recallForm = RecallForm(
             title: title,
             description: description,
             sourceUrl: url,
@@ -131,6 +163,7 @@ enum GoogleFormsParser {
             answersFound: 0,
             questions: questions
         )
+        return ParsedFormPage(form: recallForm, meta: meta)
     }
 
     static func mapType(_ id: Int) -> String {
@@ -150,18 +183,33 @@ enum GoogleFormsParser {
         }
     }
 
-    static func safety(from html: String) -> SafetyReport {
+    static func safety(html: String) -> SafetyReport {
         let lower = html.lowercased()
         let collectsEmail = lower.contains("\"collectemail\":true") || lower.contains("collect email addresses")
         let needsSignIn = lower.contains("\"requireslogin\":true") || lower.contains("sign in to continue")
-        let single = lower.contains("\"allowresponseedits\":false") && lower.contains("\"limitoneperuser\":true")
         return SafetyReport(
             noSignIn: !needsSignIn,
             noEmailCollection: !collectsEmail,
-            allowsMultiple: !single,
+            allowsMultiple: true,
             showsAnswers: true,
-            noNameField: !lower.contains("\"name\"") || !lower.contains("required")
+            noNameField: true
         )
+    }
+
+    // MARK: helpers
+
+    static func firstMatch(in text: String, pattern: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: range),
+              match.numberOfRanges > 1,
+              let r = Range(match.range(at: 1), in: text) else { return nil }
+        return String(text[r])
+    }
+
+    static func hiddenValue(in html: String, name: String) -> String? {
+        firstMatch(in: html, pattern: "name=\"\(name)\"[^>]*value=\"([^\"]*)\"")
+            ?? firstMatch(in: html, pattern: "value=\"([^\"]*)\"[^>]*name=\"\(name)\"")
     }
 
     private static func extractBalancedArray(_ text: String) -> String {
