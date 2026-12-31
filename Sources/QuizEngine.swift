@@ -34,13 +34,13 @@ enum QuizEngine {
     static func parseForm(from data: Data) throws -> RecallForm {
         let decoder = JSONDecoder()
         if let form = try? decoder.decode(RecallForm.self, from: data) {
-            return form
+            return normalizeIndices(form)
         }
         // Bare array of questions
         if let questions = try? decoder.decode([RecallQuestion].self, from: data) {
-            return RecallForm(title: "Imported quiz", description: nil, sourceUrl: "",
+            return normalizeIndices(RecallForm(title: "Imported quiz", description: nil, sourceUrl: "",
                               statusMessage: "", totalQuestions: questions.count,
-                              answersFound: questions.filter { $0.isGradable }.count, questions: questions)
+                              answersFound: questions.filter { $0.isGradable }.count, questions: questions))
         }
         // Loose shape: {title, questions:[{question, choices, answers, type}]}
         if let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -59,13 +59,30 @@ enum QuizEngine {
                                                 answerSource: answers.isEmpty ? nil : "imported",
                                                 feedback: nil, gridRows: nil))
             }
-            return RecallForm(title: (root["title"] as? String) ?? "Imported quiz",
+            return normalizeIndices(RecallForm(title: (root["title"] as? String) ?? "Imported quiz",
                               description: root["description"] as? String,
                               sourceUrl: (root["sourceUrl"] as? String) ?? "",
                               statusMessage: "", totalQuestions: questions.count,
-                              answersFound: questions.filter { $0.isGradable }.count, questions: questions)
+                              answersFound: questions.filter { $0.isGradable }.count, questions: questions))
         }
         throw ImportError.unsupportedJSON
+    }
+
+    /// Android writes question indices 1..N and entry ids prefixed with "entry.".
+    /// iOS works with 0-based indices and bare entry ids, so a file from the Android app
+    /// imports with the same answers and the right numbering.
+    static func normalizeIndices(_ form: RecallForm) -> RecallForm {
+        var f = form
+        let oneBased = !f.questions.isEmpty && f.questions.allSatisfy { $0.index >= 1 }
+        for i in f.questions.indices {
+            if oneBased { f.questions[i].index = max(0, f.questions[i].index - 1) }
+            if f.questions[i].entryId.hasPrefix("entry.") {
+                f.questions[i].entryId = String(f.questions[i].entryId.dropFirst("entry.".count))
+            }
+        }
+        f.totalQuestions = f.questions.count
+        f.answersFound = f.questions.filter { $0.isGradable }.count
+        return f
     }
 
     enum ImportError: LocalizedError {
