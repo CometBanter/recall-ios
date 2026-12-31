@@ -44,8 +44,10 @@ enum GoogleFormsLearner {
         request.timeoutInterval = 45
 
         var pairs: [String] = []
-        for q in form.questions {
+        var junkAnswers: [Int: String] = [:]
+        for (i, q) in form.questions.enumerated() {
             let junk = q.choices.count > 1 ? (q.choices.last ?? "x") : "x"
+            junkAnswers[i] = junk
             pairs.append("entry.\(q.entryId)=\(percentEncode(junk))")
         }
         pairs.append("fvv=\(meta.fvv ?? "1")")
@@ -73,7 +75,7 @@ enum GoogleFormsLearner {
             scoreHTML = String(data: scoreData, encoding: .utf8) ?? ""
         }
 
-        let parsed = parseScorePage(scoreHTML, questions: form.questions)
+        let parsed = parseScorePage(scoreHTML, questions: form.questions, junkAnswers: junkAnswers)
         var updated = form
         var found = 0
         for (i, answers) in parsed.answers {
@@ -140,7 +142,7 @@ enum GoogleFormsLearner {
         var summary: String?
     }
 
-    static func parseScorePage(_ html: String, questions: [RecallQuestion]) -> ScoreParse {
+    static func parseScorePage(_ html: String, questions: [RecallQuestion], junkAnswers: [Int: String] = [:]) -> ScoreParse {
         let stripped = stripScripts(html)
         let summary = scoreSummary(in: stripped)
         let blocks = sliceBlocks(stripped, questions: questions)
@@ -149,7 +151,7 @@ enum GoogleFormsLearner {
         for (i, q) in questions.enumerated() {
             guard blocks.indices.contains(i), !blocks[i].isEmpty else { continue }
             let lines = readableLines(blocks[i])
-            if let found = correctAnswers(lines: lines, block: blocks[i], question: q), !found.isEmpty {
+            if let found = correctAnswers(lines: lines, block: blocks[i], question: q, junk: junkAnswers[i]), !found.isEmpty {
                 answers[i] = found
             }
         }
@@ -161,7 +163,7 @@ enum GoogleFormsLearner {
                 for (i, q) in questions.enumerated() where answers[i] == nil {
                     let needle = normalize(q.question)
                     if let chunk = chunks.first(where: { normalize(readableLines($0).joined(separator: " ")).contains(needle) }) {
-                        if let found = correctAnswers(lines: readableLines(chunk), block: chunk, question: q), !found.isEmpty {
+                        if let found = correctAnswers(lines: readableLines(chunk), block: chunk, question: q, junk: junkAnswers[i]), !found.isEmpty {
                             answers[i] = found
                         }
                     }
@@ -215,7 +217,17 @@ enum GoogleFormsLearner {
         return blocks
     }
 
-    private static func correctAnswers(lines: [String], block: String, question: RecallQuestion) -> [String]? {
+    private static func correctAnswers(lines: [String], block: String, question: RecallQuestion, junk: String?) -> [String]? {
+        // A "Correct" marker on the attempt itself means the junk answer happened to be right.
+        if let junk, !junk.isEmpty, block.contains("aria-label=\"Correct\"") {
+            return filterToChoices([junk], choices: question.choices)
+        }
+        // The results page prints a "Correct answer" heading followed by the right option(s).
+        if let section = GoogleFormsParser.firstMatch(in: block, pattern: "Correct answers?</div>([\\s\\S]{0,4000})") {
+            let labels = allMatches(in: section, pattern: "aria-label=\"([^\"]+)\"")
+            let filtered = filterToChoices(labels, choices: question.choices)
+            if !filtered.isEmpty { return filtered }
+        }
         var found: [String] = []
         for (i, line) in lines.enumerated() {
             let normalized = normalize(line)
@@ -309,6 +321,15 @@ enum GoogleFormsLearner {
             out = out.replacingOccurrences(of: from, with: to, options: .caseInsensitive)
         }
         return out
+    }
+
+    private static func allMatches(in text: String, pattern: String) -> [String] {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return [] }
+        let range = NSRange(text.startIndex..<text.endIndex, in: text)
+        return regex.matches(in: text, options: [], range: range).compactMap { match in
+            guard match.numberOfRanges > 1, let r = Range(match.range(at: 1), in: text) else { return nil }
+            return String(text[r])
+        }
     }
 
     private static func normalize(_ value: String) -> String {
