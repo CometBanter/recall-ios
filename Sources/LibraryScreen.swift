@@ -171,15 +171,15 @@ struct LibraryScreen: View {
         let missing = record.missingAnswers
         let meta: String = {
             if missing > 0 {
-                return "\(record.totalQuestions) \(s.t("questions")) · \(missing) \(s.t("missingAnswers"))"
+                return "\(Plural.questions(record.totalQuestions)) · \(missing) \(s.t("missingAnswers"))"
             }
             if !record.missedIndices.isEmpty {
-                return "\(record.totalQuestions) \(s.t("questions")) · \(record.missedIndices.count) \(s.t("toReview"))"
+                return "\(Plural.questions(record.totalQuestions)) · \(record.missedIndices.count) \(s.t("toReview"))"
             }
             if record.attemptCount == 0 {
-                return "\(record.totalQuestions) \(s.t("questions")) · \(s.t("noAttemptsYet"))"
+                return "\(Plural.questions(record.totalQuestions)) · \(s.t("noAttemptsYet"))"
             }
-            return "\(record.totalQuestions) \(s.t("questions")) · \(record.attemptCount) \(s.t("attempts"))"
+            return "\(Plural.questions(record.totalQuestions)) · \(Plural.attempts(record.attemptCount))"
         }()
 
         return Button {

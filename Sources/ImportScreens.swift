@@ -156,7 +156,7 @@ struct ImportHubScreen: View {
                                         .font(RecallFont.inter(14.5, .semibold))
                                         .foregroundColor(palette.ink)
                                         .lineLimit(1)
-                                    Text("\(record.totalQuestions) \(s.t("questions")) · \(RecallDate.relativeLabel(record.addedAt))")
+                                    Text("\(Plural.questions(record.totalQuestions)) · \(RecallDate.relativeLabel(record.addedAt))")
                                         .font(RecallFont.inter(11.5))
                                         .foregroundColor(palette.muted)
                                 }

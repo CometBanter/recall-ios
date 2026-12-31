@@ -254,7 +254,7 @@ final class AppState: ObservableObject {
         var p = ExamRecord(form: physics)
         p.bestScorePct = 39
         p.attemptCount = 3
-        p.lastResumeIndex = 35
+        p.lastResumeIndex = 2
         p.missedIndices = [1, 3, 4]
         p.lastAttemptAt = Date().timeIntervalSince1970 - 3600
         p.addedAt = Date().timeIntervalSince1970 - 7200

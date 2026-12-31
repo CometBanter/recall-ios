@@ -236,6 +236,11 @@ struct QuizSession {
 
 // MARK: - Helpers
 
+enum Plural {
+    static func questions(_ n: Int) -> String { "\(n) question\(n == 1 ? "" : "s")" }
+    static func attempts(_ n: Int) -> String { "\(n) attempt\(n == 1 ? "" : "s")" }
+}
+
 enum RecallDate {
     static func nowISO() -> String {
         let f = ISO8601DateFormatter()

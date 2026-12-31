@@ -377,13 +377,13 @@ struct OrbBackdrop: View {
                     RadialGradient(colors: [palette.violetBright.opacity(0.95), palette.violet.opacity(0.0)],
                                    center: .center, startRadius: 10, endRadius: 200)
                 )
-                .frame(width: 380, height: 380)
-                .offset(x: 150, y: -330)
+                .frame(width: 420, height: 420)
+                .offset(x: 120, y: -270)
             Circle()
                 .fill(palette.lime.opacity(0.45))
                 .frame(width: 300, height: 300)
-                .blur(radius: 40)
-                .offset(x: 170, y: -140)
+                .blur(radius: 46)
+                .offset(x: 150, y: -110)
         }
         .allowsHitTesting(false)
     }

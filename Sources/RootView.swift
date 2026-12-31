@@ -117,7 +117,7 @@ struct RootView: View {
         .sheet(item: $hostedExam) { record in
             HostScreen(record: record, onClose: { hostedExam = nil })
         }
-        .sheet(isPresented: $showOnboarding) {
+        .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingScreen {
                 app.settings.onboardingDone = true
                 showOnboarding = false
