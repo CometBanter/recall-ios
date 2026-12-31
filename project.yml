@@ -24,6 +24,17 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSLocalNetworkUsageDescription: "Recall hosts your quizzes on this Wi-Fi so you can open them on your iPad or another device."
         NSBonjourServices: ["_recall._tcp"]
+        UIAppFonts:
+          - spacegrotesk-400.ttf
+          - spacegrotesk-500.ttf
+          - spacegrotesk-600.ttf
+          - spacegrotesk-700.ttf
+          - inter-400.ttf
+          - inter-500.ttf
+          - inter-600.ttf
+          - inter-700.ttf
+          - jetbrainsmono-400.ttf
+          - jetbrainsmono-500.ttf
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cometbanter.recall
