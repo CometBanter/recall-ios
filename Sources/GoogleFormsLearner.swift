@@ -134,7 +134,8 @@ enum GoogleFormsLearner {
             let lines = text.components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
             for (i, q) in questions.enumerated() {
                 let key = normalize(q.question)
-                guard let start = lines.firstIndex(where: { normalize($0).hasPrefix(key.prefix(min(40, key.count))) }) else { continue }
+                let keyPrefix = String(key.prefix(min(40, key.count)))
+                guard let start = lines.firstIndex(where: { normalize($0).hasPrefix(keyPrefix) }) else { continue }
                 var answers: [String] = []
                 var j = start + 1
                 while j < lines.count {
