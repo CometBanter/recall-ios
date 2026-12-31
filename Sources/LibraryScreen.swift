@@ -94,7 +94,7 @@ struct LibraryScreen: View {
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         Text(resuming
-                             ? "\(s.t("question")) \(resumeQ) \(s.t("of")) \(record.totalQuestions) · \(missed) \(s.t("missed"))"
+                             ? "\(s.t("question")) \(resumeQ) \(s.t("of")) \(record.totalQuestions) · \(missed) \(s.t("missed").lowercased())"
                              : "\(record.answersFound)/\(record.totalQuestions) \(s.t("answersSaved")) · \(missed > 0 ? "\(missed) \(s.t("toReview"))" : "offline")")
                             .font(RecallFont.inter(12.5))
                             .foregroundColor(.white.opacity(0.88))
