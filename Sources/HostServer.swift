@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import UIKit
+import CoreImage
 
 // MARK: - Local Wi-Fi server
 
