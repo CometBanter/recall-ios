@@ -7,7 +7,7 @@ permissions:
   contents: write
 jobs:
   ipa:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
@@ -32,7 +32,7 @@ jobs:
           TAG="build-$(date +%Y%m%d-%H%M%S)"
           gh release create "$TAG" out/Recall-unsigned.ipa --title "Recall iOS $TAG" --notes "Unsigned IPA for SideStore/LiveContainer."
   shots:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
       - run: brew install xcodegen
