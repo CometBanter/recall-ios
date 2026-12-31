@@ -93,9 +93,22 @@ enum GoogleFormsLearner {
             ? "All \(found) answers ready for offline practice."
             : "\(found) of \(updated.questions.count) questions have answers saved."
 
+        var note: String? = nil
+        if found == 0 {
+            if parsed.blockCount == 0 {
+                note = "Google accepted the attempt, but its results page had no question list, so there was nothing to read. This form doesn't release answers to guests. Add the answer key instead."
+            } else if parsed.matchedCount < form.questions.count {
+                note = "Google showed \(parsed.blockCount) question blocks and \(parsed.matchedCount) of your \(form.questions.count) questions matched them, but none printed a correct answer. The form may have changed since you added it, so re-add it, or fill the answer key."
+            } else {
+                note = "Google's results page printed no \"Correct answer\" section for this form. It's graded but not released to guests. Add the answer key instead."
+            }
+        } else if found < form.questions.count {
+            note = "Learned \(found) of \(form.questions.count). Google didn't print answers for the rest, so tap a question to fill it in."
+        }
+
         return Result(form: updated, submitted: true, answersReleased: found > 0,
                       scoreSummary: parsed.summary, rawScorePage: scoreHTML,
-                      note: found == 0 ? LearnError.noAnswersFound.errorDescription : nil)
+                      note: note)
     }
 
     // MARK: - confirmation page
@@ -140,38 +153,24 @@ enum GoogleFormsLearner {
     struct ScoreParse {
         var answers: [Int: [String]]
         var summary: String?
+        var blockCount: Int = 0
+        var matchedCount: Int = 0
     }
 
     static func parseScorePage(_ html: String, questions: [RecallQuestion], junkAnswers: [Int: String] = [:]) -> ScoreParse {
         let stripped = stripScripts(html)
         let summary = scoreSummary(in: stripped)
-        let blocks = sliceBlocks(stripped, questions: questions)
-
+        let blocks = questionBlocks(stripped)
         var answers: [Int: [String]] = [:]
+        let matched = matchBlocks(blocks, to: questions)
         for (i, q) in questions.enumerated() {
-            guard blocks.indices.contains(i), !blocks[i].isEmpty else { continue }
-            let lines = readableLines(blocks[i])
-            if let found = correctAnswers(lines: lines, block: blocks[i], question: q, junk: junkAnswers[i]), !found.isEmpty {
+            guard let block = matched[i] else { continue }
+            let text = String(block)
+            if let found = correctAnswers(lines: readableLines(text), block: text, question: q, junk: junkAnswers[i]), !found.isEmpty {
                 answers[i] = found
             }
         }
-
-        // Fallback: role=listitem chunks, matched by question text.
-        if answers.count < questions.count / 2 {
-            let chunks = splitListItemChunks(stripped)
-            if !chunks.isEmpty {
-                for (i, q) in questions.enumerated() where answers[i] == nil {
-                    let needle = normalize(q.question)
-                    if let chunk = chunks.first(where: { normalize(readableLines($0).joined(separator: " ")).contains(needle) }) {
-                        if let found = correctAnswers(lines: readableLines(chunk), block: chunk, question: q, junk: junkAnswers[i]), !found.isEmpty {
-                            answers[i] = found
-                        }
-                    }
-                }
-            }
-        }
-
-        return ScoreParse(answers: answers, summary: summary)
+        return ScoreParse(answers: answers, summary: summary, blockCount: blocks.count, matchedCount: matched.count)
     }
 
     private static func scoreSummary(in html: String) -> String? {
@@ -184,37 +183,61 @@ enum GoogleFormsLearner {
         return GoogleFormsParser.firstMatch(in: html, pattern: "aria-label=\"([0-9]+(?:\\.[0-9]+)?\\s*(?:out of|/)\\s*[0-9]+(?:\\.[0-9]+)?)")
     }
 
-    private static func sliceBlocks(_ html: String, questions: [RecallQuestion]) -> [String] {
-        var positions: [Int] = []
-        var searchFrom = 0
-        let lower = html.lowercased()
-        for q in questions {
-            var found = -1
-            let candidates = [q.question, htmlEscape(q.question), q.question.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)]
-            for candidate in candidates where !candidate.isEmpty {
-                if let range = lower.range(of: candidate.lowercased(), range: lower.index(lower.startIndex, offsetBy: min(searchFrom, lower.count))..<lower.endIndex) {
-                    found = lower.distance(from: lower.startIndex, to: range.lowerBound)
-                    break
-                }
+    /// Splits the results page into one chunk per question using the page's own list markup,
+    /// so a question's text is never used to find its position.
+    static func questionBlocks(_ html: String) -> [Substring] {
+        for marker in ["class=\"Qr7Oae\"", "role=\"listitem\""] {
+            var starts: [String.Index] = []
+            var search = html.startIndex
+            while let r = html.range(of: marker, options: [.caseInsensitive], range: search..<html.endIndex) {
+                starts.append(r.lowerBound)
+                search = r.upperBound
             }
-            if found == -1, q.question.count > 18 {
-                let prefix = String(q.question.prefix(18)).lowercased()
-                if let range = lower.range(of: prefix) {
-                    found = lower.distance(from: lower.startIndex, to: range.lowerBound)
-                }
+            guard starts.count >= 2 else { continue }
+            var blocks: [Substring] = []
+            for (i, start) in starts.enumerated() {
+                let from = html.index(start, offsetBy: -5, limitedBy: html.startIndex) ?? start
+                let to = i + 1 < starts.count ? starts[i + 1] : html.endIndex
+                if from < to { blocks.append(html[from..<to]) }
             }
-            positions.append(found)
-            if found != -1 { searchFrom = found + max(q.question.count, 1) }
+            if !blocks.isEmpty { return blocks }
         }
-        var blocks: [String] = []
-        for (index, start) in positions.enumerated() {
-            guard start != -1 else { blocks.append(""); continue }
-            let next = positions[(index + 1)...].first(where: { $0 > start }) ?? html.count
-            let from = html.index(html.startIndex, offsetBy: min(start, html.count))
-            let to = html.index(html.startIndex, offsetBy: min(next, html.count))
-            blocks.append(String(html[from..<to]))
+        return []
+    }
+
+    /// Pairs each question with the page block that talks about it, by shared words.
+    static func matchBlocks(_ blocks: [Substring], to questions: [RecallQuestion]) -> [Int: Substring] {
+        let blockWords = blocks.map { significantWords(readableLines(String($0)).joined(separator: " ")) }
+        var used = Set<Int>()
+        var matched: [Int: Substring] = [:]
+        var cursor = 0
+        for (i, q) in questions.enumerated() {
+            let words = significantWords(q.question + " " + (q.description ?? ""))
+            guard !words.isEmpty else { continue }
+            var best = -1
+            var bestScore = 0.0
+            for (bi, bw) in blockWords.enumerated() where !used.contains(bi) {
+                let overlap = words.intersection(bw).count
+                var score = Double(overlap) / Double(words.count)
+                if bi < cursor { score -= 0.15 }
+                if score > bestScore { bestScore = score; best = bi }
+            }
+            if best >= 0, bestScore >= 0.45 {
+                used.insert(best)
+                matched[i] = blocks[best]
+                cursor = best
+            }
         }
-        return blocks
+        return matched
+    }
+
+    private static func significantWords(_ text: String) -> Set<String> {
+        let stop: Set<String> = ["the", "and", "this", "that", "with", "from", "your", "have", "what", "which", "below", "above", "following", "question", "answer", "answers", "select", "choose", "option", "text", "read", "first", "true", "false", "null"]
+        var words = Set<String>()
+        for raw in normalize(text).components(separatedBy: CharacterSet.alphanumerics.inverted) where raw.count >= 4 {
+            if !stop.contains(raw) { words.insert(raw) }
+        }
+        return words
     }
 
     private static func correctAnswers(lines: [String], block: String, question: RecallQuestion, junk: String?) -> [String]? {

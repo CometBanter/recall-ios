@@ -23,6 +23,9 @@ struct ExamDetailScreen: View {
                     BackButton { onBack() }
                     Spacer()
                     Menu {
+                        ShareLink(item: app.androidJSON(for: record)) {
+                            Label("Export JSON (Android)", systemImage: "square.and.arrow.up")
+                        }
                         Button(role: .destructive) { confirmDelete = true } label: {
                             Label(s.t("deleteExam"), systemImage: "trash")
                         }

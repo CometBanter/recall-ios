@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ImportWizardScreen: View {
     @EnvironmentObject var app: AppState
@@ -20,6 +21,9 @@ struct ImportWizardScreen: View {
     @State private var errorMessage: String? = nil
     @State private var editing: RecallQuestion? = nil
     @State private var showAll = false
+    @State private var showFilePicker = false
+    @State private var showAIPrompt = false
+    @State private var aiJSON = ""
 
     var body: some View {
         ZStack {
@@ -62,6 +66,119 @@ struct ImportWizardScreen: View {
             Button("OK", role: .cancel) { errorMessage = nil }
         } message: {
             Text(errorMessage ?? "")
+        }
+        .fileImporter(isPresented: $showFilePicker, allowedContentTypes: [.json, .plainText, .data]) { result in
+            handleJSONFile(result)
+        }
+        .sheet(isPresented: $showAIPrompt) { aiPromptSheet }
+    }
+
+    private var aiPromptText: String {
+        let target = link.isEmpty ? "the Google Form" : link
+        return """
+        Read this Google Form and return its questions as JSON for the Recall app: \(target)
+
+        Rules:
+        - Reply with JSON only, no explanation, no markdown fences.
+        - Shape: {"title": "form title", "questions": [{"index": 1, "entryId": "entry.000000000", "question": "the question text", "type": "multiple_choice", "required": true, "choices": ["A", "B"], "answers": ["B"], "answerStatus": "found"}]}
+        - "index" starts at 1 and goes up by one for each question.
+        - "type" is one of: short_answer, paragraph, multiple_choice, dropdown, checkboxes, linear_scale, date, time.
+        - "choices" holds the options for choice questions, otherwise [].
+        - "answers" holds the correct answer(s) if you know them, otherwise [] and "answerStatus": "not_released".
+        - Keep the question text exactly as it appears.
+        """
+    }
+
+    private var aiPromptSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("1. Copy this prompt and give it to any AI, together with the form link.")
+                        .font(RecallFont.inter(13))
+                        .foregroundColor(palette.muted)
+                    Text(aiPromptText)
+                        .font(RecallFont.mono(11))
+                        .foregroundColor(palette.ink)
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceSubtle))
+                    Button {
+                        UIPasteboard.general.string = aiPromptText
+                        Haptics.success(enabled: haptics)
+                    } label: {
+                        Label("Copy prompt", systemImage: "doc.on.doc")
+                            .font(RecallFont.inter(13.5, .semibold))
+                            .foregroundColor(palette.onVioletSoft)
+                            .padding(.horizontal, 16)
+                            .frame(height: 42)
+                            .background(Capsule().fill(palette.violetSoft))
+                    }
+                    .buttonStyle(PressableStyle())
+
+                    Text("2. Paste the JSON it replies with here.")
+                        .font(RecallFont.inter(13))
+                        .foregroundColor(palette.muted)
+                        .padding(.top, 4)
+                    TextEditor(text: $aiJSON)
+                        .font(RecallFont.mono(11.5))
+                        .scrollContentBackground(.hidden)
+                        .padding(10)
+                        .frame(minHeight: 180)
+                        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(palette.surfaceSubtle))
+                        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(palette.outline))
+
+                    PrimaryButton(title: "Import JSON", icon: "arrow.down.circle") {
+                        importJSONText(aiJSON)
+                    }
+                }
+                .padding(18)
+            }
+            .background(palette.bg)
+            .navigationTitle("AI prompt import")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(s.t("cancel")) { showAIPrompt = false }
+                }
+            }
+        }
+    }
+
+    private func handleJSONFile(_ result: Result<URL, Error>) {
+        switch result {
+        case .success(let url):
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            do {
+                let data = try Data(contentsOf: url)
+                importJSONData(data, source: url.lastPathComponent)
+            } catch {
+                errorMessage = "Couldn't read that file: \(error.localizedDescription)"
+            }
+        case .failure(let error):
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func importJSONText(_ text: String) {
+        guard let data = text.data(using: .utf8), !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            errorMessage = "Paste the JSON first."
+            return
+        }
+        importJSONData(data, source: "the pasted JSON")
+    }
+
+    private func importJSONData(_ data: Data, source: String) {
+        do {
+            let parsed = try QuizEngine.parseForm(from: data)
+            guard !parsed.questions.isEmpty else { throw QuizEngine.ImportError.noQuestions }
+            let record = app.addExam(from: parsed)
+            Haptics.success(enabled: haptics)
+            showAIPrompt = false
+            showFilePicker = false
+            onFinished(record)
+        } catch {
+            errorMessage = "That JSON didn't import (\(source)): \(error.localizedDescription)"
         }
     }
 
@@ -113,7 +230,58 @@ struct ImportWizardScreen: View {
             if let form {
                 foundCard(form)
             }
+
+            Divider().overlay(palette.outline).padding(.vertical, 4)
+
+            Text("Already have it?")
+                .font(RecallFont.grotesk(19, .bold))
+                .foregroundColor(palette.ink)
+
+            optionCard(icon: "folder.fill",
+                       title: "Choose a JSON file",
+                       body: "Import the file your Android Recall exported.",
+                       tint: palette.violetSoft, onTint: palette.onVioletSoft) {
+                showFilePicker = true
+            }
+
+            optionCard(icon: "sparkles",
+                       title: "Import using an AI prompt",
+                       body: "Copy a prompt, paste it into any AI, then paste its JSON back here.",
+                       tint: palette.limeContainer, onTint: palette.onLimeContainer) {
+                showAIPrompt = true
+            }
         }
+    }
+
+    private func optionCard(icon: String, title: String, body: String, tint: Color, onTint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptics.medium(enabled: haptics)
+            action()
+        } label: {
+            HStack(spacing: 14) {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(tint)
+                    .frame(width: 48, height: 48)
+                    .overlay(Image(systemName: icon).font(.system(size: 19, weight: .semibold)).foregroundColor(onTint))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(RecallFont.inter(15, .semibold))
+                        .foregroundColor(palette.ink)
+                    Text(body)
+                        .font(RecallFont.inter(12))
+                        .foregroundColor(palette.muted)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer()
+                Image(systemName: s.isRTL ? "chevron.left" : "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(palette.muted)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .cardSurface(palette)
+        }
+        .buttonStyle(PressableStyle(scale: 0.99))
     }
 
     private func foundCard(_ form: RecallForm) -> some View {
@@ -393,7 +561,7 @@ struct ImportWizardScreen: View {
                 await MainActor.run {
                     learning = false
                     loading = false
-                    learnNote = error.localizedDescription
+                    learnNote = "Learn failed: \(error.localizedDescription)"
                     Haptics.error(enabled: haptics)
                 }
             }

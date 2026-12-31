@@ -225,6 +225,28 @@ final class AppState: ObservableObject {
 
     // MARK: demo
 
+    /// Exports an exam in the exact JSON shape the Android app writes, so a file
+    /// moves between the two apps without conversion.
+    func androidJSON(for record: ExamRecord) -> String {
+        var form = record.form
+        form.questions = form.questions.enumerated().map { index, question in
+            var copy = question
+            copy.index = index + 1
+            if !copy.entryId.hasPrefix("entry.") {
+                copy.entryId = "entry." + copy.entryId
+            }
+            return copy
+        }
+        form.totalQuestions = form.questions.count
+        form.answersFound = form.questions.filter { $0.isGradable }.count
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(form), let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+
     private func seedDemo() {
         func q(_ i: Int, _ text: String, _ choices: [String], _ answers: [String], _ type: QuestionType = .multipleChoice) -> RecallQuestion {
             RecallQuestion(index: i, entryId: "entry.\(1000 + i)", question: text, description: nil,
